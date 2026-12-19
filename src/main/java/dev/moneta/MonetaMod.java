@@ -1,9 +1,6 @@
 package dev.moneta;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.LongArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,14 +14,21 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.Predicate;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.permission.v1.PermissionContext;
+import net.fabricmc.fabric.api.permission.v1.PermissionPredicates;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.LongArgument;
+import net.minecraft.commands.arguments.StringArgument;
+import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -162,7 +166,7 @@ public class MonetaMod implements ModInitializer {
 					playerArgument("player").executes(context ->
 						showBalance(
 							context.getSource(),
-							StringArgumentType.getString(context, "player")
+							StringArgument.getString(context, "player")
 						)
 					)
 				)
@@ -171,12 +175,12 @@ public class MonetaMod implements ModInitializer {
 		dispatcher.register(
 			Commands.literal("send").then(
 				playerArgument("player").then(
-					Commands.argument("amount", LongArgumentType.longArg(1L)).executes(
+					Commands.argument("amount", LongArgument.longArg(1L)).executes(
 						context ->
 							sendMoney(
 								context.getSource(),
-								StringArgumentType.getString(context, "player"),
-								LongArgumentType.getLong(context, "amount")
+								StringArgument.getString(context, "player"),
+								LongArgument.getLong(context, "amount")
 							)
 					)
 				)
@@ -185,11 +189,11 @@ public class MonetaMod implements ModInitializer {
 
 		dispatcher.register(
 			Commands.literal("mint").then(
-				Commands.argument("amount", LongArgumentType.longArg(1L)).executes(
+				Commands.argument("amount", LongArgument.longArg(1L)).executes(
 					context ->
 						mint(
 							context.getSource(),
-							LongArgumentType.getLong(context, "amount")
+							LongArgument.getLong(context, "amount")
 						)
 				)
 			)
@@ -199,11 +203,11 @@ public class MonetaMod implements ModInitializer {
 			Commands.literal("economy")
 				.executes(context -> economy(context.getSource(), -1))
 				.then(
-					Commands.argument("limit", IntegerArgumentType.integer(1)).executes(
+					Commands.argument("limit", IntegerArgument.integer(1)).executes(
 						context ->
 							economy(
 								context.getSource(),
-								IntegerArgumentType.getInteger(context, "limit")
+								IntegerArgument.getInteger(context, "limit")
 							)
 					)
 				)
@@ -217,13 +221,13 @@ public class MonetaMod implements ModInitializer {
 
 		dispatcher.register(
 			Commands.literal("settax")
-				.requires(this::isAdmin)
+				.requires(adminRequirement())
 				.then(
-					Commands.argument("percent", IntegerArgumentType.integer(0, 100)).executes(
+					Commands.argument("percent", IntegerArgument.integer(0, 100)).executes(
 						context ->
 							setTax(
 								context.getSource(),
-								IntegerArgumentType.getInteger(context, "percent")
+								IntegerArgument.getInteger(context, "percent")
 							)
 					)
 				)
@@ -231,15 +235,15 @@ public class MonetaMod implements ModInitializer {
 
 		dispatcher.register(
 			Commands.literal("treasurypay")
-				.requires(this::isAdmin)
+				.requires(adminRequirement())
 				.then(
 					playerArgument("player").then(
-						Commands.argument("amount", LongArgumentType.longArg(1L)).executes(
+						Commands.argument("amount", LongArgument.longArg(1L)).executes(
 							context ->
 								payFromTreasury(
 									context.getSource(),
-									StringArgumentType.getString(context, "player"),
-									LongArgumentType.getLong(context, "amount")
+									StringArgument.getString(context, "player"),
+									LongArgument.getLong(context, "amount")
 								)
 						)
 					)
@@ -249,12 +253,12 @@ public class MonetaMod implements ModInitializer {
 		dispatcher.register(
 			Commands.literal("request").then(
 				playerArgument("player").then(
-					Commands.argument("amount", LongArgumentType.longArg(1L)).executes(
+					Commands.argument("amount", LongArgument.longArg(1L)).executes(
 						context ->
 							createRequest(
 								context.getSource(),
-								StringArgumentType.getString(context, "player"),
-								LongArgumentType.getLong(context, "amount")
+								StringArgument.getString(context, "player"),
+								LongArgument.getLong(context, "amount")
 							)
 					)
 				)
@@ -272,7 +276,7 @@ public class MonetaMod implements ModInitializer {
 				playerArgument("player").executes(context ->
 					acceptRequest(
 						context.getSource(),
-						StringArgumentType.getString(context, "player")
+						StringArgument.getString(context, "player")
 					)
 				)
 			)
@@ -289,7 +293,7 @@ public class MonetaMod implements ModInitializer {
 				playerArgument("player").executes(context ->
 					denyRequest(
 						context.getSource(),
-						StringArgumentType.getString(context, "player")
+						StringArgument.getString(context, "player")
 					)
 				)
 			)
@@ -303,15 +307,15 @@ public class MonetaMod implements ModInitializer {
 
 		dispatcher.register(
 			Commands.literal("setbalance")
-				.requires(this::isAdmin)
+				.requires(adminRequirement())
 				.then(
 					playerArgument("player").then(
-						Commands.argument("amount", LongArgumentType.longArg(0L)).executes(
+						Commands.argument("amount", LongArgument.longArg(0L)).executes(
 							context ->
 								setBalance(
 									context.getSource(),
-									StringArgumentType.getString(context, "player"),
-									LongArgumentType.getLong(context, "amount")
+									StringArgument.getString(context, "player"),
+									LongArgument.getLong(context, "amount")
 								)
 						)
 					)
@@ -320,15 +324,15 @@ public class MonetaMod implements ModInitializer {
 
 		dispatcher.register(
 			Commands.literal("takebalance")
-				.requires(this::isAdmin)
+				.requires(adminRequirement())
 				.then(
 					playerArgument("player").then(
-						Commands.argument("amount", LongArgumentType.longArg(1L)).executes(
+						Commands.argument("amount", LongArgument.longArg(1L)).executes(
 							context ->
 								takeBalance(
 									context.getSource(),
-									StringArgumentType.getString(context, "player"),
-									LongArgumentType.getLong(context, "amount")
+									StringArgument.getString(context, "player"),
+									LongArgument.getLong(context, "amount")
 								)
 						)
 					)
@@ -337,26 +341,26 @@ public class MonetaMod implements ModInitializer {
 
 		dispatcher.register(
 			Commands.literal("transactions")
-				.requires(this::isAdmin)
+				.requires(adminRequirement())
 				.executes(context -> showTransactions(context.getSource(), null, -1))
 				.then(
 					playerArgument("player")
 						.executes(context ->
 							showTransactions(
 								context.getSource(),
-								StringArgumentType.getString(context, "player"),
+								StringArgument.getString(context, "player"),
 								-1
 							)
 						)
 						.then(
 							Commands.argument(
 								"limit",
-								IntegerArgumentType.integer(1)
+								IntegerArgument.integer(1)
 							).executes(context ->
 								showTransactions(
 									context.getSource(),
-									StringArgumentType.getString(context, "player"),
-									IntegerArgumentType.getInteger(context, "limit")
+									StringArgument.getString(context, "player"),
+									IntegerArgument.getInteger(context, "limit")
 								)
 							)
 						)
@@ -367,9 +371,10 @@ public class MonetaMod implements ModInitializer {
 	private RequiredArgumentBuilder<CommandSourceStack, String> playerArgument(
 		String name
 	) {
-		return Commands.argument(name, StringArgumentType.word()).suggests(
-			(context, builder) ->
-				SharedSuggestionProvider.suggest(knownNames(), builder)
+		return Commands.argument(name, StringArgument.word()).suggests(
+			SuggestionProviders.serverOnly((server, context, builder) ->
+				SuggestionContext.suggest(knownNames(), builder)
+			)
 		);
 	}
 
@@ -1493,6 +1498,20 @@ public class MonetaMod implements ModInitializer {
 
 	private boolean isAdmin(CommandSourceStack source) {
 		return config != null && config.isAdmin(source);
+	}
+
+	@SuppressWarnings("unchecked")
+	private Predicate<CommandSourceStack> adminRequirement() {
+		Predicate<?> check = PermissionPredicates.custom(
+			context -> {
+				CommandSourceStack source = context.get(
+					PermissionContext.COMMAND_SOURCE_STACK
+				);
+				return source != null && isAdmin(source);
+			},
+			false
+		);
+		return (Predicate<CommandSourceStack>) check;
 	}
 
 	private Optional<NameAndId> resolve(String name) {

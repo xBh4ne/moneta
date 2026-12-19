@@ -1,6 +1,6 @@
 # Moneta
 
-**Moneta** is a **server-side** currency mod for **Minecraft 26.3** (Fabric).  
+**Moneta** is a **server-side** currency mod for **Minecraft 26.4.1** (Fabric).
 It does not need to be installed on clients: it adds persistent balances, payments to online and offline players, administrative commands, a transaction log, configuration, and an automatic monetary policy.
 
 ## Features
@@ -20,9 +20,9 @@ It does not need to be installed on clients: it adds persistent balances, paymen
 
 ## Requirements
 
-- Minecraft `26.3`
+- Minecraft `26.4.1`
 - Fabric Loader `0.20.1` or newer
-- Fabric API `0.165.0+26.3` or newer
+- Fabric API `0.170.0+26.4.1` or newer
 - Java `25` or newer
 - Server environment only
 
